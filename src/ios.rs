@@ -127,22 +127,29 @@ pub fn is_openable(path: &Path) -> bool {
     is_desktop_afc(path) && path.is_dir()
 }
 
+// Discovery helpers stay out of a non-Linux binary. Clippy on macOS and
+// Windows does not pass `--tests`, so a test-only caller still counts as dead
+// code there. `cfg(test)` keeps the unit tests.
+#[cfg(any(target_os = "linux", test))]
 struct DeviceInfo {
     name: String,
     kind: String,
 }
 
+#[cfg(any(target_os = "linux", test))]
 struct FoundDevice {
     udid: String,
     info: DeviceInfo,
     mounted_at: Option<PathBuf>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 struct DesktopMount {
     udid: String,
     path: PathBuf,
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn label_places(found: Vec<FoundDevice>) -> Vec<IosPlace> {
     let labels: Vec<String> = found
         .iter()
@@ -220,6 +227,7 @@ fn current_uid() -> Option<u32> {
     None
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn desktop_mounts(runtime: Option<&Path>) -> Vec<DesktopMount> {
     let Some(runtime) = runtime else {
         return Vec::new();
@@ -238,6 +246,7 @@ fn desktop_mounts(runtime: Option<&Path>) -> Vec<DesktopMount> {
     found
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn collect_kio_afc(afc: &Path, found: &mut Vec<DesktopMount>) {
     let Ok(entries) = std::fs::read_dir(afc) else {
         return;
@@ -250,6 +259,7 @@ fn collect_kio_afc(afc: &Path, found: &mut Vec<DesktopMount>) {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn collect_gvfs_afc(gvfs: &Path, found: &mut Vec<DesktopMount>) {
     let Ok(entries) = std::fs::read_dir(gvfs) else {
         return;
@@ -265,6 +275,7 @@ fn collect_gvfs_afc(gvfs: &Path, found: &mut Vec<DesktopMount>) {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn push_mount(found: &mut Vec<DesktopMount>, udid: String, path: PathBuf) {
     if found.iter().any(|mount| same_udid(&mount.udid, &udid)) {
         return;
@@ -319,10 +330,12 @@ fn is_desktop_afc(path: &Path) -> bool {
     (text.contains("/kio-fuse") && text.contains("/afc/")) || text.contains("/gvfs/afc:")
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn same_udid(left: &str, right: &str) -> bool {
     left.eq_ignore_ascii_case(right)
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn udid_tail(udid: &str) -> &str {
     let tail = udid.rfind('-').map(|index| index + 1).unwrap_or(0);
     let tail = &udid[tail..];
@@ -333,6 +346,7 @@ fn udid_tail(udid: &str) -> &str {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn parse_udids(text: &str) -> Vec<String> {
     let mut udids: Vec<String> = Vec::new();
     for line in text.lines() {
@@ -344,6 +358,7 @@ fn parse_udids(text: &str) -> Vec<String> {
     udids
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn is_udid(text: &str) -> bool {
     let len = text.len();
     if !(24..=44).contains(&len) {
@@ -352,6 +367,7 @@ fn is_udid(text: &str) -> bool {
     text.chars().all(|ch| ch.is_ascii_hexdigit() || ch == '-')
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn info_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     for line in text.lines() {
         let Some((found, value)) = line.split_once(':') else {
@@ -367,6 +383,7 @@ fn info_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn device_kind(product_type: &str) -> &'static str {
     let lower = product_type.to_ascii_lowercase();
     if lower.starts_with("ipad") {
@@ -378,6 +395,7 @@ fn device_kind(product_type: &str) -> &'static str {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn place_label(kind: &str, name: &str) -> String {
     let name = name.trim();
     if name.is_empty() {
@@ -388,6 +406,7 @@ fn place_label(kind: &str, name: &str) -> String {
 }
 
 /// `afc:host=00008110-0011223344556677,port=3`
+#[cfg(any(target_os = "linux", test))]
 fn gvfs_afc_udid(dirname: &str) -> Option<String> {
     let rest = dirname.strip_prefix("afc:host=")?;
     let host = rest.split([',', '/']).next().unwrap_or(rest);

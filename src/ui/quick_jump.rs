@@ -11,6 +11,8 @@ pub struct QuickJumpResult {
     pub category: app_state::QuickJumpCategory,
     /// Host for a typed remote destination. `None` keeps the panel's current host.
     pub host: Option<String>,
+    /// Set when the row is a connected iPhone or iPad.
+    pub ios: Option<app_state::IosJump>,
 }
 
 pub(crate) struct RemoteHere {
@@ -22,7 +24,9 @@ pub(crate) struct RemoteHere {
 fn category_group(cat: app_state::QuickJumpCategory) -> u8 {
     match cat {
         app_state::QuickJumpCategory::Remote => 0,
-        app_state::QuickJumpCategory::Home | app_state::QuickJumpCategory::Mount => 1,
+        app_state::QuickJumpCategory::Home
+        | app_state::QuickJumpCategory::Mount
+        | app_state::QuickJumpCategory::Ios => 1,
         app_state::QuickJumpCategory::Ssh => 2,
     }
 }
@@ -148,6 +152,7 @@ pub fn draw_quick_jump(
                                 path: entry.path.clone(),
                                 category: entry.category,
                                 host: None,
+                                ios: entry.ios.clone(),
                             });
                         }
                     }
@@ -209,6 +214,7 @@ pub(crate) fn go_to_from_input(
             path: entry.path.clone(),
             category: entry.category,
             host: None,
+            ios: entry.ios.clone(),
         });
     }
     if input.is_empty() {
@@ -274,6 +280,7 @@ fn remote_result(host: String, path: String) -> QuickJumpResult {
         path: PathBuf::from(path),
         category: app_state::QuickJumpCategory::Remote,
         host: Some(host),
+        ios: None,
     }
 }
 
@@ -282,6 +289,7 @@ fn local_result(path: &str) -> QuickJumpResult {
         path: PathBuf::from(path),
         category: app_state::QuickJumpCategory::Home,
         host: None,
+        ios: None,
     }
 }
 
@@ -428,6 +436,19 @@ mod tests {
             label: format!("ssh: {host}"),
             path: std::path::PathBuf::from(host),
             category: QuickJumpCategory::Ssh,
+            ios: None,
+        }
+    }
+
+    fn iphone(label: &str, udid: &str) -> QuickJumpEntry {
+        QuickJumpEntry {
+            label: label.to_string(),
+            path: std::path::PathBuf::from("/run/user/1000/kio-fuse/afc").join(udid),
+            category: QuickJumpCategory::Ios,
+            ios: Some(fileman::app_state::IosJump {
+                udid: udid.to_string(),
+                label: label.to_string(),
+            }),
         }
     }
 
@@ -479,5 +500,21 @@ mod tests {
     fn a_port_like_suffix_is_not_a_remote_path() {
         let picked = go_to_from_input(&state("dev:2222", vec![ssh("dev")]), Some(&here())).unwrap();
         assert!(matches!(picked.category, QuickJumpCategory::Ssh));
+    }
+
+    #[test]
+    fn picking_a_phone_keeps_its_device_id() {
+        let picked = go_to_from_input(
+            &state(
+                "fire",
+                vec![iphone("iPhone: firefly", "00008110-0011223344556677")],
+            ),
+            None,
+        )
+        .unwrap();
+        assert!(matches!(picked.category, QuickJumpCategory::Ios));
+        let ios = picked.ios.expect("iphone row");
+        assert_eq!(ios.udid, "00008110-0011223344556677");
+        assert_eq!(ios.label, "iPhone: firefly");
     }
 }

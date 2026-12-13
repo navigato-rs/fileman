@@ -1,10 +1,11 @@
 //! Connected iPhones and iPads, listed in Go To and opened as a normal folder.
 //!
-//! A desktop session often exposes the device already, through kio-fuse or
-//! gvfs. Fileman uses that folder. Otherwise it mounts the device with ifuse
-//! under the runtime directory.
+//! Linux only. A desktop session often exposes the device already, through
+//! kio-fuse or gvfs. Fileman uses that folder. Otherwise it mounts the device
+//! with ifuse under the runtime directory.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
 use std::process::Command;
 
 /// One device row in the Go To list.
@@ -15,9 +16,22 @@ pub struct IosPlace {
     pub mounted_at: Option<PathBuf>,
 }
 
-/// Devices Fileman can open. Empty when nothing is plugged in or the
-/// supporting tools and desktop mounts are both absent.
+/// Devices Fileman can open. Empty when nothing is plugged in, when the
+/// tools and desktop mounts are both absent, or when not on Linux.
+///
+/// A phone shows up through kio-fuse, gvfs, or ifuse. Those are wired up
+/// on Linux only.
 pub fn discover() -> Vec<IosPlace> {
+    discover_impl()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn discover_impl() -> Vec<IosPlace> {
+    Vec::new()
+}
+
+#[cfg(target_os = "linux")]
+fn discover_impl() -> Vec<IosPlace> {
     let runtime = runtime_dir();
     let desktop = desktop_mounts(runtime.as_deref());
     let mut udids = connected_udids();
@@ -47,6 +61,16 @@ pub fn discover() -> Vec<IosPlace> {
 
 /// Mount `udid` with ifuse and return the folder to open.
 pub fn mount(udid: &str) -> Result<PathBuf, String> {
+    mount_impl(udid)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn mount_impl(_udid: &str) -> Result<PathBuf, String> {
+    Err("Opening an iPhone is only supported on Linux".to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn mount_impl(udid: &str) -> Result<PathBuf, String> {
     if !is_udid(udid) {
         return Err("Not an iOS device".to_string());
     }
@@ -147,6 +171,7 @@ fn label_places(found: Vec<FoundDevice>) -> Vec<IosPlace> {
         .collect()
 }
 
+#[cfg(target_os = "linux")]
 fn device_info(udid: &str) -> DeviceInfo {
     let Some(text) = command_stdout("ideviceinfo", &["-u", udid]) else {
         return DeviceInfo {
@@ -162,6 +187,7 @@ fn device_info(udid: &str) -> DeviceInfo {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn connected_udids() -> Vec<String> {
     let Some(text) = command_stdout("idevice_id", &["-l"]) else {
         return Vec::new();
@@ -169,6 +195,7 @@ fn connected_udids() -> Vec<String> {
     parse_udids(&text)
 }
 
+#[cfg(target_os = "linux")]
 fn runtime_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
         let path = PathBuf::from(&dir);
@@ -181,6 +208,7 @@ fn runtime_dir() -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
+#[cfg(target_os = "linux")]
 fn current_uid() -> Option<u32> {
     let text = std::fs::read_to_string("/proc/self/status").ok()?;
     for line in text.lines() {
@@ -244,6 +272,7 @@ fn push_mount(found: &mut Vec<DesktopMount>, udid: String, path: PathBuf) {
     found.push(DesktopMount { udid, path });
 }
 
+#[cfg(target_os = "linux")]
 fn command_stdout(name: &str, args: &[&str]) -> Option<String> {
     let program = program(name)?;
     let output = Command::new(program).args(args).output().ok()?;
@@ -253,6 +282,7 @@ fn command_stdout(name: &str, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+#[cfg(target_os = "linux")]
 fn program(name: &str) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path) {

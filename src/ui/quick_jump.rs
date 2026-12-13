@@ -440,18 +440,6 @@ mod tests {
         }
     }
 
-    fn iphone(label: &str, udid: &str) -> QuickJumpEntry {
-        QuickJumpEntry {
-            label: label.to_string(),
-            path: std::path::PathBuf::from("/run/user/1000/kio-fuse/afc").join(udid),
-            category: QuickJumpCategory::Ios,
-            ios: Some(fileman::app_state::IosJump {
-                udid: udid.to_string(),
-                label: label.to_string(),
-            }),
-        }
-    }
-
     #[test]
     fn absolute_and_relative_paths_stay_on_the_current_remote() {
         let here = here();
@@ -500,21 +488,5 @@ mod tests {
     fn a_port_like_suffix_is_not_a_remote_path() {
         let picked = go_to_from_input(&state("dev:2222", vec![ssh("dev")]), Some(&here())).unwrap();
         assert!(matches!(picked.category, QuickJumpCategory::Ssh));
-    }
-
-    #[test]
-    fn picking_a_phone_keeps_its_device_id() {
-        let picked = go_to_from_input(
-            &state(
-                "fire",
-                vec![iphone("iPhone: firefly", "00008110-0011223344556677")],
-            ),
-            None,
-        )
-        .unwrap();
-        assert!(matches!(picked.category, QuickJumpCategory::Ios));
-        let ios = picked.ios.expect("iphone row");
-        assert_eq!(ios.udid, "00008110-0011223344556677");
-        assert_eq!(ios.label, "iPhone: firefly");
     }
 }

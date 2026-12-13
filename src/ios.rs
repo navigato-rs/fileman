@@ -143,7 +143,9 @@ struct FoundDevice {
     mounted_at: Option<PathBuf>,
 }
 
-#[cfg(any(target_os = "linux", test))]
+// The walk looks at real kio and gvfs directories. The gvfs name contains
+// `:`, which Windows will not create, so the fixture test is Unix-only.
+#[cfg(any(target_os = "linux", all(test, unix)))]
 struct DesktopMount {
     udid: String,
     path: PathBuf,
@@ -227,7 +229,7 @@ fn current_uid() -> Option<u32> {
     None
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn desktop_mounts(runtime: Option<&Path>) -> Vec<DesktopMount> {
     let Some(runtime) = runtime else {
         return Vec::new();
@@ -246,7 +248,7 @@ fn desktop_mounts(runtime: Option<&Path>) -> Vec<DesktopMount> {
     found
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn collect_kio_afc(afc: &Path, found: &mut Vec<DesktopMount>) {
     let Ok(entries) = std::fs::read_dir(afc) else {
         return;
@@ -259,7 +261,7 @@ fn collect_kio_afc(afc: &Path, found: &mut Vec<DesktopMount>) {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn collect_gvfs_afc(gvfs: &Path, found: &mut Vec<DesktopMount>) {
     let Ok(entries) = std::fs::read_dir(gvfs) else {
         return;
@@ -275,7 +277,7 @@ fn collect_gvfs_afc(gvfs: &Path, found: &mut Vec<DesktopMount>) {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn push_mount(found: &mut Vec<DesktopMount>, udid: String, path: PathBuf) {
     if found.iter().any(|mount| same_udid(&mount.udid, &udid)) {
         return;
@@ -448,6 +450,8 @@ mod tests {
         assert!(gvfs_afc_udid("smb-share:server=nas,share=home").is_none());
     }
 
+    // gvfs names the share `afc:host=…`. Windows rejects `:` in a directory.
+    #[cfg(unix)]
     #[test]
     fn kio_and_gvfs_folders_are_devices() {
         let root = std::env::temp_dir().join(format!("fileman-ios-{}", std::process::id()));

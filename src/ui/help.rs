@@ -56,7 +56,10 @@ pub fn draw_help(
             ("Ctrl+F", "Find in preview"),
             ("Alt+Enter", "Properties"),
             ("F2 / Ctrl+R", "Refresh"),
-            ("Ctrl+G", "Quick jump to a folder or file"),
+            (
+                "Ctrl+G",
+                "Quick jump to a folder, a file, or a connected iPhone or iPad",
+            ),
             ("F9", "Toggle theme"),
             ("F10", "Theme picker"),
             ("F1 / Ctrl+H", "Help"),

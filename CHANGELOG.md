@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- Go To lists a connected iPhone or iPad and opens it as a folder
 - The Linux icon uses square corners and a long shadow. Windows follows Fluent, and macOS follows Liquid Glass.
 - A view button next to sort lists hidden files and can fill in every folder size on the active panel
 - Local folder sizes share one walk and show the total found so far with a +

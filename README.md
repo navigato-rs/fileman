@@ -75,7 +75,7 @@ xattr -dr com.apple.quarantine /Applications/FileMan.app
 | Space | Compute folder size |
 | View button | Show hidden files, or fill in folder sizes. A local total keeps a + until the scan finishes |
 | Alt+Enter | Properties |
-| Ctrl+G | Quick jump to a folder or file |
+| Ctrl+G | Quick jump to a folder, a file, or a connected iPhone or iPad |
 | Ctrl+Shift+C | Copy path to clipboard |
 | Ctrl+, | Settings |
 

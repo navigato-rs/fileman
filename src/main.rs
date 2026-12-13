@@ -1848,6 +1848,28 @@ fn pump_async(app: &mut app_state::AppState) -> bool {
         changed = true;
     }
 
+    if let Some(rx) = app.ios_open_rx.take() {
+        match rx.try_recv() {
+            Ok(result) => {
+                let panel = app.ios_open_panel.take().unwrap_or(app.active_panel);
+                let _ = app.take_opening();
+                match result {
+                    Ok(path) => load_fs_directory_async(app, path, panel, None),
+                    Err(message) => app.record_error("ios", message),
+                }
+                changed = true;
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                app.ios_open_rx = Some(rx);
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                app.ios_open_panel = None;
+                let _ = app.take_opening();
+                changed = true;
+            }
+        }
+    }
+
     if let Some(rx) = app.sftp_reveal_rx.take() {
         match rx.try_recv() {
             Ok(reveal) => {
@@ -2005,6 +2027,14 @@ fn pump_async(app: &mut app_state::AppState) -> bool {
 }
 
 fn draw_connecting_modal(ctx: &egui::Context, host: &str) {
+    draw_wait_modal(ctx, "Connecting", &format!("Connecting to {host}..."));
+}
+
+fn draw_opening_modal(ctx: &egui::Context, label: &str) {
+    draw_wait_modal(ctx, "Opening", &format!("Opening {label}..."));
+}
+
+fn draw_wait_modal(ctx: &egui::Context, title: &str, message: &str) {
     let screen = ctx.content_rect();
     let overlay_layer = egui::LayerId::new(egui::Order::Middle, "connecting_overlay".into());
     ctx.layer_painter(overlay_layer).rect_filled(
@@ -2012,7 +2042,7 @@ fn draw_connecting_modal(ctx: &egui::Context, host: &str) {
         egui::CornerRadius::ZERO,
         egui::Color32::from_black_alpha(160),
     );
-    egui::Window::new("Connecting")
+    egui::Window::new(title)
         .order(egui::Order::Foreground)
         .collapsible(false)
         .resizable(false)
@@ -2020,7 +2050,7 @@ fn draw_connecting_modal(ctx: &egui::Context, host: &str) {
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.add(egui::Spinner::new());
-                ui.label(format!("Connecting to {host}..."));
+                ui.label(message);
             });
         });
 }
@@ -2165,6 +2195,10 @@ fn navigate_quick_jump(
         );
         return;
     }
+    if result.category == app_state::QuickJumpCategory::Ios {
+        open_ios_place(app, &result, target_panel);
+        return;
+    }
     if result.category == app_state::QuickJumpCategory::Remote {
         let host = match result.host {
             Some(host) => host,
@@ -2257,6 +2291,34 @@ fn assign_prefer_name(browser: &mut app_state::BrowserState, prefer_name: Option
         return;
     }
     browser.prefer_select_name = prefer_name;
+}
+
+fn open_ios_place(
+    app: &mut app_state::AppState,
+    result: &ui::quick_jump::QuickJumpResult,
+    target_panel: core::ActivePanel,
+) {
+    let Some(ios) = result.ios.clone() else {
+        return;
+    };
+    app.search_ui = app_state::SearchUiState::Closed;
+    if fileman::ios::is_openable(&result.path) {
+        load_fs_directory_async(app, result.path.clone(), target_panel, None);
+        return;
+    }
+    let udid = ios.udid.clone();
+    let (tx, rx) = mpsc::channel();
+    let wake = app.wake.clone();
+    thread::spawn(move || {
+        let mounted = fileman::ios::mount(&udid);
+        let _ = tx.send(mounted);
+        if let Some(ref wake) = wake {
+            wake();
+        }
+    });
+    app.ios_open_rx = Some(rx);
+    app.ios_open_panel = Some(target_panel);
+    app.open_modal(app_state::Modal::Opening(ios.label));
 }
 
 fn navigate_sftp(
@@ -5327,6 +5389,8 @@ impl winit::application::ApplicationHandler<UserEvent> for App {
             sftp_pending_nav: None,
             sftp_nav_queue: std::collections::VecDeque::new(),
             sftp_reveal_rx: None,
+            ios_open_rx: None,
+            ios_open_panel: None,
         };
 
         app.theme
@@ -5895,6 +5959,10 @@ impl winit::application::ApplicationHandler<UserEvent> for App {
                     }
                     if let Some(host) = runtime.app.sftp_connecting().map(|s| s.to_string()) {
                         draw_connecting_modal(&ctx, &host);
+                        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                    }
+                    if let Some(label) = runtime.app.opening_device().map(|s| s.to_string()) {
+                        draw_opening_modal(&ctx, &label);
                         ctx.request_repaint_after(std::time::Duration::from_millis(100));
                     }
                     if let Some(msg) = runtime.app.elevation_message().map(|s| s.to_string()) {

@@ -304,6 +304,15 @@ pub struct QuickJumpEntry {
     pub label: String,
     pub path: path::PathBuf,
     pub category: QuickJumpCategory,
+    /// Set when this row is a connected iPhone or iPad.
+    pub ios: Option<IosJump>,
+}
+
+/// Enough to mount an iOS device and to name it while that mount is in progress.
+#[derive(Clone)]
+pub struct IosJump {
+    pub udid: String,
+    pub label: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -312,6 +321,8 @@ pub enum QuickJumpCategory {
     Remote,
     Home,
     Mount,
+    /// A connected iPhone or iPad.
+    Ios,
     Ssh,
 }
 
@@ -538,6 +549,8 @@ pub enum Modal {
     Error(String),
     /// Shown while an SFTP connection is being established (holds the host).
     Connecting(String),
+    /// Shown while ifuse is mounting a connected iPhone or iPad.
+    Opening(String),
     /// External-theme picker.
     ThemePicker,
 }
@@ -669,6 +682,9 @@ pub struct AppState {
     pub sftp_nav_queue: std::collections::VecDeque<SftpNav>,
     /// In-flight stat that decides whether a Go To path is a file or a directory.
     pub sftp_reveal_rx: Option<mpsc::Receiver<SftpReveal>>,
+    /// In-flight ifuse mount started from Go To.
+    pub ios_open_rx: Option<mpsc::Receiver<Result<path::PathBuf, String>>>,
+    pub ios_open_panel: Option<ActivePanel>,
 }
 
 #[derive(Clone)]
@@ -893,6 +909,33 @@ impl AppState {
         match self.modal {
             Some(Modal::Connecting(ref h)) => Some(h),
             _ => None,
+        }
+    }
+
+    pub fn opening_device(&self) -> Option<&str> {
+        match self.modal {
+            Some(Modal::Opening(ref label)) => Some(label),
+            _ => None,
+        }
+    }
+
+    /// Stop waiting for ifuse. A mount that finishes later is ignored.
+    pub fn cancel_ios_open(&mut self) {
+        self.ios_open_rx = None;
+        self.ios_open_panel = None;
+        if matches!(self.modal, Some(Modal::Opening(_))) {
+            self.modal = None;
+        }
+    }
+
+    pub fn take_opening(&mut self) -> Option<String> {
+        if matches!(self.modal, Some(Modal::Opening(_))) {
+            match self.modal.take() {
+                Some(Modal::Opening(label)) => Some(label),
+                _ => None,
+            }
+        } else {
+            None
         }
     }
 
@@ -1770,6 +1813,7 @@ impl AppState {
                 label: format!("{host}:/"),
                 path: path::PathBuf::from("/"),
                 category: QuickJumpCategory::Remote,
+                ios: None,
             });
             if let Some(session_arc) = self.sftp_sessions.get(&host)
                 && let Ok(session) = session_arc.try_lock()
@@ -1779,6 +1823,7 @@ impl AppState {
                     label: format!("{host}:~"),
                     path: path::PathBuf::from(home),
                     category: QuickJumpCategory::Remote,
+                    ios: None,
                 });
             }
         }
@@ -1792,6 +1837,7 @@ impl AppState {
                 label: format!("~ {}", home),
                 path: path::PathBuf::from(&home),
                 category: QuickJumpCategory::Home,
+                ios: None,
             });
         }
 
@@ -1806,6 +1852,7 @@ impl AppState {
                         label: drive,
                         path: dp,
                         category: QuickJumpCategory::Mount,
+                        ios: None,
                     });
                 }
             }
@@ -1821,6 +1868,7 @@ impl AppState {
                         label: mp.to_string_lossy().to_string(),
                         path: mp,
                         category: QuickJumpCategory::Mount,
+                        ios: None,
                     });
                 }
             }
@@ -1871,6 +1919,10 @@ impl AppState {
                 if !is_removable && skip_paths.iter().any(|p| mount_point.starts_with(p)) {
                     continue;
                 }
+                // Fileman mounts iOS devices here and lists them by name below.
+                if path::Path::new(&mount_point).starts_with(crate::ios::mount_root()) {
+                    continue;
+                }
                 let mp = path::PathBuf::from(&mount_point);
                 if entries.iter().any(|e| e.path == mp) {
                     continue;
@@ -1879,8 +1931,25 @@ impl AppState {
                     label: mount_point,
                     path: mp,
                     category: QuickJumpCategory::Mount,
+                    ios: None,
                 });
             }
+        }
+
+        for place in crate::ios::discover() {
+            let path = place
+                .mounted_at
+                .clone()
+                .unwrap_or_else(|| crate::ios::mount_root().join(&place.udid));
+            entries.push(QuickJumpEntry {
+                label: place.label.clone(),
+                path,
+                category: QuickJumpCategory::Ios,
+                ios: Some(IosJump {
+                    udid: place.udid,
+                    label: place.label,
+                }),
+            });
         }
 
         // SSH hosts from ~/.ssh/config (cross-platform, native SFTP)
@@ -1889,6 +1958,7 @@ impl AppState {
                 label: format!("ssh: {}", host),
                 path: path::PathBuf::from(&host),
                 category: QuickJumpCategory::Ssh,
+                ios: None,
             });
         }
 

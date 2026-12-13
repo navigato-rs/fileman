@@ -812,6 +812,13 @@ pub(crate) fn handle_keyboard(
         }
         return;
     }
+    if app.opening_device().is_some() {
+        if input.key_pressed(egui::Key::Escape) {
+            app.cancel_ios_open();
+            ctx.request_repaint();
+        }
+        return;
+    }
     if app.error_message().is_some() {
         if input.key_pressed(egui::Key::Escape) || input.key_pressed(egui::Key::Enter) {
             app.close_modal();
